@@ -1,0 +1,23 @@
+# Local tool and simulator outputs
+*.log
+*.tmp
+*.bak
+*.swp
+
+# Large physical-design databases and generated artifacts are not committed by default
+*.odb
+*.spef
+*.def
+*.gds
+*.gdsii
+*.oas
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
