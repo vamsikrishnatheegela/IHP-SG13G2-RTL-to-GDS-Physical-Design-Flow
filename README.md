@@ -1,607 +1,230 @@
-# IHP SG13G2 RTL-to-GDSII Physical Design Flow
+# IHP SG13G2 GCD: RTL-to-GDSII Physical Design
 
 <p align="center">
-  <b>From RTL to a routed GDSII layout — documented step by step with OpenROAD-flow-scripts</b>
+  <strong>An end-to-end digital physical-design exercise using OpenROAD-flow-scripts and the IHP SG13G2 PDK.</strong>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/PDK-IHP%20SG13G2-blue" />
-  <img src="https://img.shields.io/badge/Flow-OpenROAD%20Flow%20Scripts-informational" />
-  <img src="https://img.shields.io/badge/Design-GCD-lightgrey" />
-  <img src="https://img.shields.io/badge/Status-Experimental%20Physical%20Design-orange" />
+  <img src="https://img.shields.io/badge/PDK-IHP%20SG13G2-blue" alt="IHP SG13G2">
+  <img src="https://img.shields.io/badge/Flow-OpenROAD--flow--scripts-informational" alt="OpenROAD flow scripts">
+  <img src="https://img.shields.io/badge/Design-GCD-lightgrey" alt="GCD design">
+  <img src="https://img.shields.io/badge/Verification-LVS%20%2B%20Antenna%20pass-success" alt="LVS and antenna pass">
+  <img src="https://img.shields.io/badge/Signoff-not%20complete-orange" alt="Signoff not complete">
 </p>
 
-> This repository records a hands-on RTL-to-GDSII implementation of a small GCD (greatest common divisor) design using the IHP SG13G2 process design kit and OpenROAD-flow-scripts. It is written as an engineering notebook: what was run, what was inspected, what passed, what did not pass, and what should be improved next.
+<p align="center">
+  <img src="docs/images/3d_view.png" alt="3D visualization of the routed GCD layout" width="82%">
+</p>
+
+<p align="center"><em>3D visualization of the final GCD layout. This is a layer-stack visualization of layout geometry, not a transistor-level 3D device simulation.</em></p>
 
 ---
 
-## Contents
+## Project at a glance
 
-- [Project overview](#project-overview)
-- [What this project demonstrates](#what-this-project-demonstrates)
-- [Design and technology](#design-and-technology)
-- [Toolchain](#toolchain)
-- [Physical-design flow](#physical-design-flow)
-- [Results at a glance](#results-at-a-glance)
-- [Detailed verification results](#detailed-verification-results)
-- [Timing analysis](#timing-analysis)
-- [Static IR-drop analysis](#static-ir-drop-analysis)
-- [DRC, density, and antenna checks](#drc-density-and-antenna-checks)
-- [Layout inspection and screenshots](#layout-inspection-and-screenshots)
-- [Reproducing the flow](#reproducing-the-flow)
-- [Repository structure](#repository-structure)
-- [What I learned](#what-i-learned)
-- [Known limitations and next steps](#known-limitations-and-next-steps)
-- [References](#references)
+This repository documents a practical RTL-to-GDSII implementation of a small **greatest common divisor (GCD)** design on the **IHP SG13G2** process platform using **OpenROAD-flow-scripts (ORFS)**. The target is the ORFS IHP SG13G2 GCD design; the focus of this project is understanding and auditing the physical-design flow rather than proposing a new GCD architecture.
 
----
+The flow was taken through synthesis, floorplanning, placement, clock-tree synthesis, global routing, detailed routing, parasitic extraction and GDSII generation. The resulting layout was inspected and selected physical-verification and analysis steps were run.
 
-## Project overview
+The repository deliberately records both successful checks and open issues. **A generated GDSII is not equivalent to a signoff-clean layout.**
 
-The goal was to take a synthesizable RTL design through a practical digital implementation flow and inspect the physical-design outputs rather than stopping at synthesis.
-
-The GCD circuit is intentionally modest in complexity. That keeps the design manageable while exposing the important stages of a real implementation flow:
-
-1. RTL elaboration and synthesis.
-2. Floorplanning and power planning.
-3. Placement and timing-driven optimization.
-4. Clock-tree synthesis (CTS).
-5. Global and detailed routing.
-6. Parasitic extraction and timing analysis.
-7. GDSII stream generation.
-8. Layout inspection and physical verification.
-
-The project uses the **IHP SG13G2 PDK** through the corresponding OpenROAD-flow-scripts platform.
-
-### Project objectives
-
-- Understand how RTL is transformed into standard-cell instances and routed geometry.
-- Run an end-to-end OpenROAD-flow-scripts implementation for the IHP SG13G2 platform.
-- Inspect the generated GDSII in KLayout.
-- Run and interpret LVS, antenna, static IR, timing, and design-rule checks.
-- Record actual results, including incomplete or failing checks, without presenting the run as a signoff tapeout.
-
-### Scope note
-
-This is a learning and flow-validation project. A generated GDSII file is not, by itself, proof of foundry signoff or tapeout readiness. The DRC and timing limitations listed below are part of the project record.
-
----
-
-## What this project demonstrates
-
-| Area | What is demonstrated |
+| Item | Recorded setup |
 |---|---|
-| RTL implementation | GCD design used as the implementation target |
-| Synthesis | RTL mapped to a standard-cell implementation |
-| Floorplanning | Core and die planning through the platform flow |
-| Placement | Standard-cell placement |
-| CTS | Clock-tree synthesis stage completed |
-| Routing | Global and detailed routing stages completed |
-| Stream-out | Final GDSII generated |
-| Layout viewing | GDSII opened and inspected in KLayout |
-| LVS | ORFS-native LVS reported matching netlists |
-| Antenna | IHP antenna-only check reported no violations |
-| IR analysis | Static power-grid IR analysis completed |
-| Timing | Timing reports generated; 1.5 ns target was not met |
-| DRC | Density and minimum-rule checks remain failing |
+| Design | GCD |
+| PDK / platform | IHP SG13G2 / `ihp-sg13g2` |
+| Process family | 130 nm SiGe BiCMOS platform |
+| Physical-design flow | OpenROAD-flow-scripts |
+| Host OS | Ubuntu 22.04.5 LTS |
+| Flow execution | Docker, `openroad/orfs:latest` |
+| Nominal supply used for IR analysis | 1.2 V |
+| Clock target used in the timing audit | 1.5 ns |
+| Final stream-out | `6_final.gds` |
 
----
+## Key outcomes
 
-## Design and technology
+| Check / stage | Result | Engineering interpretation |
+|---|---|---|
+| Synthesis | **Completed** | Mapped implementation and reports generated |
+| Floorplan / power planning | **Completed** | Physical floorplan stages executed |
+| Placement | **Completed** | Standard-cell placement generated |
+| Clock-tree synthesis | **Completed** | Clock distribution stage executed |
+| Global and detailed routing | **Completed** | Routed layout generated |
+| GDSII stream-out | **PASS** | Final GDSII file generated |
+| ORFS-native LVS | **PASS** | Reference and extracted netlists matched |
+| Antenna-only DRC | **PASS** | Antenna-only run reported no violations |
+| Static IR-drop analysis | **Completed** | Numerical VDD/VSS results reported |
+| Timing at 1.5 ns | **NOT MET** | Latest audited WNS/TNS are negative |
+| Density DRC | **FAIL** | Six reported density minimums are below their limits |
+| Minimum-rule DRC on experimental filled GDS | **FAIL** | Experimental run reported 8,970 errors |
 
-### Design under test: GCD
-
-The implemented block computes the greatest common divisor of two input values. The exact RTL source and interface should be added under `rtl/` from the local project directory.
-
-**RTL source:** `rtl/gcd.v` — to be added from the exact source used for the run.
-
-> Do not substitute a newly written GCD module and describe it as the original implementation. The RTL used for a reproducible run should be copied from the actual local ORFS design directory.
-
-### Process design kit
-
-| Item | Value |
-|---|---|
-| PDK | IHP SG13G2 |
-| Technology family | 130 nm BiCMOS process platform |
-| OpenROAD platform name | `ihp-sg13g2` |
-| Nominal supply used in IR configuration | 1.2 V |
-| Ground net | VSS, 0.0 V |
-| IR analysis layer configured | Metal1 |
-
-The PDK is not redistributed in this repository. Obtain it from the official IHP Open PDK project and configure the local environment according to its documentation.
-
-### Flow configuration
-
-The ORFS design configuration used:
-
-```text
-flow/designs/ihp-sg13g2/gcd/config.mk
-```
-
-The local configuration file should be copied into `config/config.mk` if you want this repository to preserve the exact run setup. It is not included yet because the exact file contents were not available through this GitHub session.
-
----
-
-## Toolchain
-
-The following tool versions were recorded in the working Ubuntu environment during the project.
-
-| Tool | Recorded version / build |
-|---|---|
-| Ubuntu | 22.04.5 LTS |
-| OpenROAD | build `edf00dff99f6c40d67a30c0e22a8191c5d2ed9d6` |
-| OpenROAD-flow-scripts | Docker flow using `openroad/orfs:latest` |
-| Yosys | 0.46 |
-| Verilator | 5.036 |
-| Icarus Verilog | 11.0 |
-| OpenSTA | 2.6.0 |
-| KLayout | 0.30.7 desktop executable |
-| Magic | 8.3.679 |
-| Netgen | 1.5.278 |
-
-The Python KLayout module was separately reported as version 0.29.12. That differs from the desktop executable version and should be kept in mind when reproducing scripts that import the Python module.
-
-### Important reproducibility note
-
-The Docker image was referenced as `openroad/orfs:latest`. The `latest` tag is mutable, so a future run may pull a different image. For strict reproducibility, record the image digest and pin the image rather than relying on the tag.
+**Overall status:** the digital implementation flow reaches GDSII and the recorded LVS and antenna-only checks pass. Timing closure and density-rule compliance remain open. This is a learning/flow-validation result, not a foundry signoff or tapeout result.
 
 ---
 
 ## Physical-design flow
 
-The flow was executed through the OpenROAD-flow-scripts IHP SG13G2 GCD design configuration.
+The implementation follows the conventional digital backend sequence:
 
-### 1. RTL and synthesis
+1. **RTL elaboration and synthesis** – convert the RTL into a technology-mapped standard-cell netlist.
+2. **Floorplanning** – define the die/core area, rows, sites and physical planning context.
+3. **Power planning** – construct the power-distribution network using the platform setup.
+4. **Placement and optimization** – place standard cells and optimize timing/physical legality.
+5. **Clock-tree synthesis (CTS)** – build the clock distribution network.
+6. **Global routing** – estimate routing resources and congestion.
+7. **Detailed routing** – create detailed interconnect geometry.
+8. **Extraction and timing analysis** – generate parasitic-aware timing data and reports.
+9. **GDSII stream-out** – generate the final layout database.
+10. **Physical verification and analysis** – inspect the layout and run LVS, antenna, density, timing and static IR checks.
 
-The RTL is elaborated and synthesized into a standard-cell netlist using the platform's synthesis setup and technology libraries.
+### Implementation views
 
-**What to inspect:**
-- Synthesis log and warnings.
-- Mapped netlist.
-- Cell statistics.
-- Synthesis timing estimates.
+The images below are actual project screenshots uploaded from the flow. They are included as evidence of the implementation stages, not as synthetic illustrations.
 
-**Screenshot slot — synthesis results**
+#### Placement and clock distribution
 
-![Synthesis statistics](docs/images/synthesis-statistics.png)
+<p align="center">
+  <img src="docs/images/final_placement.webp" alt="Placed standard-cell layout" width="49%">
+  <img src="docs/images/final_clocks.webp" alt="Clock distribution and clock-related layout view" width="49%">
+</p>
 
-_Add a screenshot of the synthesis summary or cell statistics at the path shown above._
+- **Placement:** standard-cell placement view.
+- **Clock view:** clock-related layout view after the CTS stage.
 
-### 2. Floorplanning and power planning
+#### Routing and final layout
 
-The flow establishes the die/core region and prepares the physical environment for cell placement and routing. Power planning creates the power-distribution structure using the platform configuration.
+<p align="center">
+  <img src="docs/images/global_routing.png" alt="Global routing view" width="49%">
+  <img src="docs/images/final_routing.webp" alt="Detailed routed layout" width="49%">
+</p>
 
-**What to inspect:**
-- Die and core dimensions.
-- Core utilization.
-- Row and site setup.
-- Power-grid connectivity and geometry.
+<p align="center">
+  <img src="docs/images/final_layout.png" alt="Final routed GDS layout" width="82%">
+</p>
 
-**Screenshot slot — floorplan**
+The routing screenshots show the design at different stages/views. The final layout image is retained as the representative full-layout view; an identical duplicate upload was removed.
 
-![Floorplan view](docs/images/floorplan.png)
+#### Congestion, critical path and IR map
 
-_Add a screenshot of the floorplan showing the core, rows, and power structures._
+<p align="center">
+  <img src="docs/images/final_congestion.webp" alt="Routing congestion map" width="49%">
+  <img src="docs/images/final_worst_path.webp" alt="Critical path overlay" width="49%">
+</p>
 
-### 3. Placement
+<p align="center">
+  <img src="docs/images/final_ir_drop.webp" alt="Static IR-drop visualization" width="82%">
+</p>
 
-Standard cells are placed within the floorplan. Placement optimization attempts to improve timing and legality while respecting physical constraints.
+These views are useful for discussing physical effects that are not visible from RTL alone: routing-resource pressure, the physical path taken by a timing-critical connection, and spatial variation in the power-grid analysis.
 
-**What to inspect:**
-- Placed standard-cell distribution.
-- Congestion indicators.
-- Placement density.
-- Timing before and after optimization.
+#### 3D layout view
 
-**Screenshot slot — placement**
+<p align="center">
+  <img src="docs/images/3d_view.png" alt="3D view of the GDS layout" width="82%">
+</p>
 
-![Placement view](docs/images/placement.png)
-
-_Add a screenshot of the placed design._
-
-### 4. Clock-tree synthesis
-
-CTS builds the clock distribution network. It inserts and sizes clock buffers/inverters to distribute the clock to sequential elements while managing skew and transition constraints.
-
-**What to inspect:**
-- Clock-tree topology.
-- Number and type of inserted clock cells.
-- Clock latency and skew.
-- Setup and hold timing after CTS.
-
-**Screenshot slot — clock tree**
-
-![Clock tree](docs/images/clock-tree.png)
-
-_Add a screenshot of the clock tree or CTS report._
-
-### 5. Routing
-
-The design proceeds through global routing and detailed routing. Detailed routing creates legal physical interconnect on the available routing layers and checks routing constraints.
-
-**What to inspect:**
-- Global-route congestion.
-- Detailed-route completion.
-- DRC markers from routing.
-- Signal and clock routing.
-
-**Screenshot slot — routed layout**
-
-![Routed layout](docs/images/routed-layout.png)
-
-_Add a KLayout or OpenROAD screenshot showing the routed design._
-
-### 6. Parasitic extraction and timing
-
-Parasitic extraction estimates interconnect resistance and capacitance. The extracted parasitics are used for more realistic timing analysis than ideal-wire estimates.
-
-The final run produced timing reports, but the configured 1.5 ns clock target was not achieved. See [Timing analysis](#timing-analysis).
-
-**Screenshot slot — critical path**
-
-![Critical path timing](docs/images/critical-path.png)
-
-_Add a screenshot of the worst setup path report. Include startpoint, endpoint, path delay, required time, slack, and the relevant cell/net delay breakdown. Avoid cropping out units or report context._
-
-### 7. GDSII generation
-
-The final stream-out stage generated the GDSII layout.
-
-Recorded output path:
-
-```text
-flow/results/ihp-sg13g2/gcd/base/6_final.gds
-```
-
-Other final implementation database and exchange outputs were also generated, including ODB, Verilog, SPEF, and DEF files.
-
-**Screenshot slot — 2D GDSII**
-
-![GDSII 2D view](docs/images/gds-2d.png)
-
-_Add a screenshot of the final GDSII in KLayout._
-
-**Screenshot slot — 3D / 2.5D view**
-
-![GDSII 3D view](docs/images/gds-3d.png)
-
-_Add a 3D or 2.5D layer-stack visualization. Include the viewer name and the method used to generate the view._
+The 3D view is a visualization of the layout layers in a vertical stack. The accuracy of the vertical geometry depends on the layer mapping and thickness definitions supplied to the viewer; it should not be interpreted as a 3D device simulation or process cross-section validation.
 
 ---
 
-## Results at a glance
+## Timing analysis
 
-The table below reflects the results recorded during the project audit. “Completed” means the analysis or implementation stage ran; it does not automatically mean the design passed every acceptance criterion.
+The audited timing target was **1.5 ns**. The latest recorded timing experiment (`timing_try`) reported:
 
-| Stage / check | Recorded status | Notes |
-|---|---|---|
-| RTL synthesis | **PASS** | Synthesis completed |
-| Floorplanning | **COMPLETED** | Flow stage completed |
-| Placement | **COMPLETED** | Flow stage completed |
-| CTS | **COMPLETED** | Flow stage completed |
-| Routing | **COMPLETED** | Flow stage completed |
-| GDS generation | **PASS** | Final GDSII generated |
-| KLayout inspection | **PASS** | GDSII opened and visually inspected |
-| ORFS-native LVS | **PASS** | Netlists reported as matching |
-| Antenna-only DRC | **PASS** | No antenna violations reported by the antenna-only run |
-| Static IR analysis | **COMPLETED** | Numerical results recorded below |
-| Density DRC | **FAIL** | Six density rules failed |
-| Minimum DRC | **FAIL** | Minimum-rule deck reported violations |
-| Timing at 1.5 ns target | **FAIL** | Negative WNS and TNS |
+| Metric | Latest recorded result |
+|---|---:|
+| Target clock period | 1.50 ns |
+| Worst negative slack (WNS) | **-0.19 ns** |
+| Total negative slack (TNS) | **-3.78 ns** |
+| Minimum period | **1.68 ns** |
+| Reported maximum frequency | **594.48 MHz** |
 
-### Verification status legend
+The minimum period is above the 1.5 ns target, and WNS/TNS are negative. Therefore, the design **does not meet the 1.5 ns timing target**.
 
-- **PASS** — the reported check completed and met the check's stated criteria.
-- **FAIL** — the report identified a violation or unmet target.
-- **COMPLETED** — the stage or analysis ran, but this label alone does not claim signoff.
-- **NOT INCLUDED** — evidence or source files have not yet been committed to this repository.
+The critical-path image above is a physical path visualization. The uploaded file named `reports/timing_report.png` was inspected and found to contain a power report rather than timing data; it has been renamed to `reports/final_power_report.png`. The timing values in this section are the latest values recorded during the project audit, not values extracted from that power screenshot.
+
+### What the timing result means
+
+- **WNS** identifies the worst setup slack; a negative value indicates a setup violation.
+- **TNS** accumulates negative slack across violating endpoints as defined by the timing report.
+- **Minimum period** is the minimum clock period estimated by the timing analysis.
+- **Fmax** is the reported reciprocal-period frequency estimate for that analysis.
+
+The next timing-closure step is to inspect the worst path's cell and net delay contributions, then evaluate optimization changes and re-run timing. No timing-closure claim is made here.
 
 ---
 
-## Detailed verification results
+## Static IR-drop analysis
 
-### LVS — PASS
+Static IR analysis completed with the following ORFS supply configuration:
 
-The authoritative LVS result for the GCD run came from the ORFS-native final LVS stage.
-
-Log:
-
-```text
-logs/ihp-sg13g2/gcd/base/6_lvs.log
-```
-
-The log reported:
-
-```text
-INFO : Congratulations! Netlists match.
-```
-
-This is the result recorded for the GCD design. An earlier separate custom KLayout LVS attempt did not match; that experimental route was not used as the final pass result.
-
-**Screenshot slot — LVS result**
-
-![LVS pass](docs/images/lvs-pass.png)
-
-_Add a screenshot showing the ORFS-native LVS log result and the matching top-level design._
-
-### Antenna check — PASS
-
-An antenna-only DRC run was performed using the IHP SG13G2 KLayout DRC script against the original final GDSII.
-
-Command used:
-
-```bash
-PDK="$HOME/VLSI/PDKs/ihp_sg13g2/ihp-sg13g2"
-GDS="$HOME/VLSI/OpenROAD-flow-scripts/flow/results/ihp-sg13g2/gcd/base/6_final.gds"
-
-python3 "$PDK/libs.tech/klayout/tech/drc/run_drc.py" \
-  --path="$GDS" \
-  --antenna_only \
-  --run_dir="$HOME/VLSI/DRC_Audit/ANTENNA_ONLY"
-```
-
-Recorded result:
-
-```text
-KLayout DRC Check Passed: No DRC violations detected in the layout.
-```
-
-The reported antenna-only check took approximately 6.96 seconds.
-
-**Scope:** this pass is specific to the antenna-only run. It must not be interpreted as a pass of the complete minimum-spacing, enclosure, density, or full signoff DRC deck.
-
-**Screenshot slot — antenna check**
-
-![Antenna DRC pass](docs/images/antenna-pass.png)
-
-_Add a screenshot of the antenna-only DRC summary._
-
-### Static IR-drop analysis — COMPLETED
-
-The ORFS IHP configuration used the following supply setup:
-
-```make
+~~~make
 PWR_NETS_VOLTAGES ?= VDD 1.2
 GND_NETS_VOLTAGES ?= VSS 0.0
 IR_DROP_LAYER ?= Metal1
-```
+~~~
 
-The recorded values from the report were:
+The final report screenshot is available at [reports/ir_report.png](reports/ir_report.png).
 
-| Metric | VDD | VSS |
+| Report metric | VDD | VSS |
 |---|---:|---:|
+| Configured supply | 1.20 V | 0.00 V |
 | Worst-case voltage | 1.19 V | 0.00650 V |
 | Average voltage | 1.20 V | 0.000617 V |
 | Average IR drop | 0.000569 V | 0.000617 V |
 | Worst-case IR drop | 0.00918 V | 0.00650 V |
 | Percentage drop | 0.77% | 0.54% |
 
-For VDD, the worst-case drop was approximately **9.18 mV** relative to the configured 1.2 V supply. The VSS result is reported as the tool presented it; do not read the listed VSS node voltage as a direct equivalent of the VDD supply-drop metric.
+For VDD, the reported worst-case drop is **9.18 mV (0.77%)** relative to the configured 1.2 V supply. The VSS values are reproduced as reported by the tool; interpret them in the context of the report's ground-net convention rather than as a second positive supply rail.
 
-Report location:
-
-```text
-logs/ihp-sg13g2/gcd/base/6_report.log
-```
-
-**Interpretation:** static IR analysis ran and generated numerical results. This repository does not claim dynamic droop, package-level analysis, EM signoff, or foundry power-integrity signoff.
-
-**Screenshot slot — IR-drop visualization/report**
-
-![IR drop](docs/images/ir-drop.png)
-
-_Add the power-grid voltage/IR heatmap and the corresponding report summary._
+This is a **completed static IR analysis**, not a claim of dynamic voltage-droop, package-level, electromigration or full power-integrity signoff.
 
 ---
 
-## Timing analysis
+## Power estimates
 
-The timing target used for the audited comparison was **1.5 ns**.
+The uploaded power screenshots show stage-level reports from synthesis, floorplan-final and final implementation. Their reported total power values are:
 
-The earlier reported result was:
-
-| Metric | Earlier recorded value |
+| Flow stage | Reported total power |
 |---|---:|
-| WNS | -0.17 ns |
-| TNS | -4.79 ns |
-| Minimum period | 1.67 ns |
-| Maximum frequency estimate | 600.09 MHz |
+| Synthesis | 1.97 mW |
+| Floorplan final | 2.01 mW |
+| Final implementation | 2.98 mW |
 
-A later timing experiment, referred to in the local work as `timing_try`, reported:
+The stage reports are available here:
 
-| Metric | Latest recorded value |
-|---|---:|
-| WNS | -0.19 ns |
-| TNS | -3.78 ns |
-| Minimum period | 1.68 ns |
-| Maximum frequency estimate | 594.48 MHz |
+- [Synthesis-stage power report](docs/images/synthesis_power_report.png)
+- [Floorplan-final power report](docs/images/floorplan_power_report.png)
+- [Final power report](reports/final_power_report.png)
 
-The latest result still misses the 1.5 ns target. The approximate maximum frequency is derived from the reported minimum period:
-
-[
-f_{max} approx rac{1}{T_{min}}
-]
-
-For a 1.68 ns minimum period:
-
-[
-f_{max} approx rac{1}{1.68	ext{ ns}} approx 595.2	ext{ MHz}
-]
-
-The flow's reported 594.48 MHz is consistent with rounding and the tool's detailed calculation.
-
-### What negative slack means
-
-- **WNS (Worst Negative Slack):** the most timing-critical setup path's slack. A negative value means at least one path violates the required timing.
-- **TNS (Total Negative Slack):** the sum of negative slack across violating endpoints/paths as defined by the timing tool's report.
-- **Minimum period:** the minimum clock period estimated from the analyzed timing paths.
-- **Fmax:** the reciprocal of the minimum period, subject to the assumptions and constraints of that analysis.
-
-A positive timing result is not established here. The project therefore records timing as **FAIL at the 1.5 ns target**.
-
-**Screenshot slot — timing summary**
-
-![Timing summary](docs/images/timing-summary.png)
-
-_Add the timing summary showing WNS, TNS, minimum period, and target period._
-
-**Screenshot slot — critical path detail**
-
-![Critical path detail](docs/images/critical-path.png)
-
-_Add the expanded worst path report, ideally including the path schematic if available._
+The reports show the estimated internal, switching and leakage components, with the final report also including a clock-power contribution. These values are tool estimates under the run's constraints and activity assumptions; they are not measured silicon power or signoff power numbers. They should not be compared across stages as though they were independent measurement runs under a fully specified workload.
 
 ---
 
-## DRC, density, and antenna checks
+## Physical verification
 
-Physical verification is not one single pass/fail switch. Different checks evaluate different classes of layout rules. This project keeps those results separate.
+### LVS — PASS
 
-### Density DRC — FAIL
+The authoritative final LVS result is from the ORFS-native final LVS stage:
 
-The original GCD GDSII failed six global density rules in the recorded density run:
+~~~text
+INFO : Congratulations! Netlists match.
+~~~
 
-| Rule | Reported density | Minimum | Shortfall |
-|---|---:|---:|---:|
-| AFil.g | 27.362% | 35% | 7.638 percentage points |
-| M1.j | 29.794% | 35% | 5.206 percentage points |
-| M2.j | Violated | 35% | See detailed report |
-| M3.j | Violated | 35% | See detailed report |
-| M4.j | Violated | 35% | See detailed report |
-| M5.j | 26.15% | 35% | 8.85 percentage points |
+The uploaded evidence is [reports/lvs.png](reports/lvs.png). This confirms that the compared reference and extracted layout netlists matched for this run. An earlier separate custom KLayout LVS attempt was not the authoritative result; the ORFS-native final LVS log is the reported pass.
 
-The exact reported Metal5 area was 10,459.08 µm², corresponding to 26.15% density against a 35% minimum.
+### Antenna-only DRC — PASS
 
-Top-metal density measurements recorded during the audit were:
-- TopMetal1: 33.74%, within its reported 25%–70% range.
-- TopMetal2: 33.34%, within its reported 25%–70% range.
+The uploaded [reports/drc.png](reports/drc.png) screenshot shows the antenna-check completion message:
 
-### Minimum-rule DRC — FAIL
+~~~text
+KLayout DRC Check Passed: No DRC violations detected in the layout.
+~~~
 
-A minimum-rule DRC run on the experimental filled GDS reported numerous violations, including rule families such as:
-- Metal width and spacing.
-- Via geometry.
-- Metal enclosure.
-- Active and gate geometry.
-- Filler-related rules.
-- Seal-ring-related interactions.
+**Scope matters:** this screenshot is from the antenna-only run. It does not mean the complete IHP minimum-geometry and density DRC deck passed.
 
-The experimental filled layout produced a very large violation count (8,970 in the recorded maximum DRC run). It was not accepted as a clean layout.
+The antenna-only run was executed using the IHP SG13G2 KLayout DRC script:
 
-### Experimental filler and seal-ring work
-
-Seal-ring and filler experiments were performed as a separate branch of investigation. The generated files were:
-
-```text
-~/VLSI/DRC_Audit/GCD_FINISH/gcd_sealed.gds
-~/VLSI/DRC_Audit/GCD_FINISH/gcd_filled.gds
-```
-
-These experiments did **not** resolve the density violations. Density-only DRC continued to fail the same six density rules. The more extensive DRC on the filled GDS introduced or exposed many additional violations.
-
-For that reason:
-- The original ORFS output `6_final.gds` remains the baseline GDS.
-- The experimental filled/sealed GDS files are not presented as final or signoff-clean outputs.
-- The filler/seal-ring experiment is recorded as an unsuccessful attempt, not as a completed tapeout step.
-
-**Screenshot slot — density DRC**
-
-![Density DRC](docs/images/density-drc.png)
-
-_Add the KLayout density report or the relevant violation summary._
-
-**Screenshot slot — minimum DRC**
-
-![Minimum DRC](docs/images/minimum-drc.png)
-
-_Add the minimum-rule DRC summary and, optionally, representative violation markers._
-
-**Screenshot slot — filler experiment**
-
-![Filler experiment](docs/images/filler-experiment.png)
-
-_Add side-by-side views of the original and experimental layouts, with a note that the experimental version did not pass the complete checks._
-
----
-
-## Layout inspection and screenshots
-
-The final GDSII was opened successfully in KLayout and visually inspected. The repository reserves image paths so the documentation can become a visual project walkthrough as screenshots are added.
-
-| Screenshot | Suggested file | What to capture |
-|---|---|---|
-| Floorplan | `docs/images/floorplan.png` | Core, die, rows, power structures |
-| Placement | `docs/images/placement.png` | Standard-cell placement |
-| Clock tree | `docs/images/clock-tree.png` | CTS topology or clock buffers |
-| Global routing | `docs/images/global-routing.png` | Global routing/congestion |
-| Detailed routing | `docs/images/routed-layout.png` | Routed signal geometry |
-| 2D GDS | `docs/images/gds-2d.png` | Full-chip GDS view |
-| 3D / 2.5D GDS | `docs/images/gds-3d.png` | Layer stack visualization |
-| Critical path | `docs/images/critical-path.png` | Expanded worst path |
-| Timing summary | `docs/images/timing-summary.png` | WNS, TNS, period, Fmax |
-| LVS | `docs/images/lvs-pass.png` | Netlist match result |
-| Antenna | `docs/images/antenna-pass.png` | Antenna-only pass |
-| IR drop | `docs/images/ir-drop.png` | Voltage map and numerical report |
-| Density DRC | `docs/images/density-drc.png` | Density violation report |
-| Minimum DRC | `docs/images/minimum-drc.png` | Minimum-rule violations |
-
-To add a screenshot, save it using the matching filename under `docs/images/`. The Markdown image links above will then render automatically.
-
-> Tip: Capture screenshots directly from the tool where possible. Keep enough of the window visible to identify the application, design name, layer visibility, units, and report heading. For critical paths and DRC reports, include the relevant numbers rather than only a colored visualization.
-
----
-
-## Reproducing the flow
-
-These commands assume:
-- Ubuntu or a compatible Linux host.
-- OpenROAD-flow-scripts cloned locally.
-- The IHP SG13G2 PDK installed and configured.
-- Docker installed and accessible to the current user.
-- The ORFS IHP SG13G2 platform and GCD design available in the checked-out flow tree.
-
-### 1. Clone OpenROAD-flow-scripts
-
-```bash
-git clone https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts.git
-cd OpenROAD-flow-scripts/flow
-```
-
-For a reproducible project, use the same ORFS revision as the original run rather than an arbitrary future checkout. The exact original ORFS commit should be recorded in `docs/run-manifest.md` when recovered from the local machine.
-
-### 2. Run the IHP SG13G2 GCD design
-
-```bash
-cd ~/VLSI/OpenROAD-flow-scripts/flow
-./util/docker_shell -- make DESIGN_CONFIG=designs/ihp-sg13g2/gcd/config.mk
-```
-
-### 3. Locate the final outputs
-
-```bash
-find results/ihp-sg13g2/gcd/base -maxdepth 1 -type f -printf '%f\n' | sort
-```
-
-Known final artifacts include:
-
-```text
-6_final.gds
-6_final.odb
-6_final.v
-6_final.spef
-6_final.def
-gcd_reference.cdl
-```
-
-### 4. Open the GDSII in KLayout
-
-```bash
-klayout results/ihp-sg13g2/gcd/base/6_final.gds
-```
-
-### 5. Run antenna-only DRC
-
-```bash
+~~~bash
 PDK="$HOME/VLSI/PDKs/ihp_sg13g2/ihp-sg13g2"
 GDS="$HOME/VLSI/OpenROAD-flow-scripts/flow/results/ihp-sg13g2/gcd/base/6_final.gds"
 
@@ -609,109 +232,164 @@ python3 "$PDK/libs.tech/klayout/tech/drc/run_drc.py" \
   --path="$GDS" \
   --antenna_only \
   --run_dir="$HOME/VLSI/DRC_Audit/ANTENNA_ONLY"
-```
+~~~
 
-### 6. Inspect the reports and logs
+### Density DRC — FAIL
 
-```bash
-cd ~/VLSI/OpenROAD-flow-scripts/flow
-ls reports/ihp-sg13g2/gcd/base
-ls logs/ihp-sg13g2/gcd/base
-```
+The uploaded [density report](reports/density_report.png) records the following layer densities:
 
-Useful report/log files recorded during this run include:
-- `6_lvs.log` — final LVS.
-- `6_report.log` — final report including static IR summary.
-- Timing reports under `reports/ihp-sg13g2/gcd/base`.
+| Layer / report entry | Measured density | Allowed range / minimum | Result |
+|---|---:|---:|---|
+| Activ | 27.36% | Min. 35% | **FAIL** |
+| Metal1 | 29.79% | Min. 35% | **FAIL** |
+| Metal2 | 22.42% | Min. 35% | **FAIL** |
+| Metal3 | 22.73% | Min. 35% | **FAIL** |
+| Metal4 | 22.97% | Min. 35% | **FAIL** |
+| Metal5 | 25.72% | Min. 35% | **FAIL** |
+| TopMetal1 | 33.40% | 25%–70% | PASS |
+| TopMetal2 | 33.48% | 25%–70% | PASS |
 
-The precise filenames produced by ORFS can vary with the flow revision and configuration. Inspect the local report directory rather than assuming every report name is identical.
+The report therefore records six density minimum violations (Activ and Metal1 through Metal5). The two top-metal entries shown are within their reported density ranges. These results are why the baseline GDS is not described as DRC-clean.
+
+### Minimum-rule and filler/seal-ring experiment
+
+A separate experiment added filler and seal-ring geometry to copies of the layout:
+
+~~~text
+gcd_sealed.gds
+gcd_filled.gds
+~~~
+
+The experiment did not resolve the density failures. The maximum DRC run on the experimental filled GDS reported **8,970 errors**. The experiment was not accepted as a clean result, and the original ORFS output `6_final.gds` remains the baseline. The experimental files are not represented as signoff outputs.
 
 ---
 
-## Repository structure
+## Reproducing the implementation
 
-```text
+The commands below describe the original local flow setup. They assume that the IHP SG13G2 PDK, ORFS checkout, Docker and the required platform files are already installed.
+
+### Run the ORFS GCD design
+
+~~~bash
+cd ~/VLSI/OpenROAD-flow-scripts/flow
+
+./util/docker_shell -- make \
+  DESIGN_CONFIG=designs/ihp-sg13g2/gcd/config.mk
+~~~
+
+### Locate the generated results
+
+~~~bash
+cd ~/VLSI/OpenROAD-flow-scripts/flow
+
+ls results/ihp-sg13g2/gcd/base/
+ls reports/ihp-sg13g2/gcd/base/
+ls logs/ihp-sg13g2/gcd/base/
+~~~
+
+Key outputs recorded locally include:
+
+| Artifact | Purpose |
+|---|---|
+| `6_final.gds` | Streamed-out layout |
+| `6_final.odb` | Final OpenDB implementation database |
+| `6_final.def` | Final DEF |
+| `6_final.v` | Final implementation netlist |
+| `6_final.spef` | Extracted parasitics |
+| `gcd_reference.cdl` | LVS reference CDL |
+
+### Open the final GDS in KLayout
+
+~~~bash
+klayout ~/VLSI/OpenROAD-flow-scripts/flow/results/ihp-sg13g2/gcd/base/6_final.gds
+~~~
+
+For a repeatable run, pin the ORFS Git revision, Docker image digest and PDK revision. The original run used the mutable `openroad/orfs:latest` tag; a future pull of that tag may not reproduce the same tool environment.
+
+---
+
+## Repository contents and reproducibility status
+
+~~~text
 .
 ├── README.md
 ├── LICENSE
-├── .gitignore
-├── rtl/
-│   └── README.md
-├── constraints/
-│   └── README.md
 ├── config/
-│   └── README.md
+├── constraints/
+├── docs/
+│   ├── flow-overview.md
+│   ├── results-and-limitations.md
+│   ├── run-manifest.md
+│   └── images/
+│       ├── 3d_view.png
+│       ├── final_placement.webp
+│       ├── final_clocks.webp
+│       ├── global_routing.png
+│       ├── final_routing.webp
+│       ├── final_layout.png
+│       ├── final_congestion.webp
+│       ├── final_worst_path.webp
+│       ├── final_ir_drop.webp
+│       ├── synthesis_power_report.png
+│       └── floorplan_power_report.png
 ├── reports/
-│   ├── timing/
-│   ├── ir-drop/
-│   ├── drc/
-│   └── README.md
-├── verification/
-│   ├── lvs/
-│   ├── antenna/
-│   └── README.md
+│   ├── final_power_report.png
+│   ├── ir_report.png
+│   ├── lvs.png
+│   ├── drc.png
+│   └── density_report.png
+├── rtl/
 ├── layout/
-│   └── README.md
-└── docs/
-    ├── run-manifest.md
-    ├── flow-overview.md
-    ├── results-and-limitations.md
-    └── images/
-        └── README.md
-```
+└── verification/
+~~~
 
-Some folders initially contain only a README or placeholder note. Add the original run files and screenshots from the local machine to complete the archive.
+### Important files not yet committed
 
----
+The GitHub repository currently contains the documentation and uploaded visual evidence, but the following original run artifacts are not present in the repository tree:
 
-## What I learned
+- Exact GCD RTL source used by the flow.
+- Exact SDC and design configuration file.
+- Raw ORFS reports and logs (including the full LVS, timing, IR and DRC logs).
+- Final GDSII, ODB, DEF, Verilog and SPEF output files.
+- Exact ORFS commit, PDK revision and Docker image digest.
 
-This project made one thing particularly clear: **getting a GDSII file is a milestone, not the finish line.**
-
-The flow can complete synthesis, placement, CTS, routing, and stream-out while some physical verification criteria still fail. The most useful part of the audit was separating checks that passed from checks that merely ran.
-
-A few practical takeaways:
-
-1. **A successful route does not guarantee clean signoff DRC.** Density, minimum geometry, antenna, and other rule classes need to be checked independently.
-2. **LVS and DRC answer different questions.** LVS checks whether the extracted layout connectivity matches the reference netlist; DRC checks geometric and process-rule compliance.
-3. **Antenna-only DRC is not full DRC.** A pass in one rule category must not be generalized to all physical rules.
-4. **Static IR results need context.** Supply definitions, power-grid assumptions, analysis layer, and workload assumptions all matter.
-5. **Timing closure is constraint-dependent.** A completed implementation can still miss the target clock period.
-6. **Experimental layout edits need a complete re-check.** Adding filler or a seal ring can affect many rule categories; it is not safe to assume that a visually fuller layout is a cleaner layout.
+Consequently, the README documents the recorded local run, but a clean checkout of this repository alone is **not yet a fully self-contained reproduction package**. The PDK itself is not redistributed here.
 
 ---
 
-## Known limitations and next steps
+## Engineering takeaways
 
-The current project record is intentionally transparent about its open items.
+1. **GDS generation is not signoff.** A flow can finish routing and stream-out while timing and density checks still fail.
+2. **LVS and DRC answer different questions.** LVS compares connectivity; DRC checks layout geometry against process rules.
+3. **An antenna-only pass is a scoped result.** It cannot be generalized to complete DRC.
+4. **Timing must be evaluated against the actual constraint.** This run generated a routed result but missed its 1.5 ns target.
+5. **IR numbers need configuration context.** Supply values, analyzed layer and analysis type matter when interpreting the report.
+6. **Physical modifications require re-verification.** The filler/seal-ring experiment illustrates why a layout change must be followed by a complete check sequence.
 
-### Not yet committed
+### Next engineering steps
 
-The connected GitHub session did not have access to the files on the original Ubuntu workstation. These source and binary artifacts still need to be copied into this repository from the local machine:
-
-- Exact GCD RTL source.
-- Exact `config.mk` and SDC used for the run.
-- Relevant synthesis, placement, CTS, routing, timing, and DRC reports.
-- Original final GDSII and, optionally, DEF/ODB/SPEF outputs.
-- Actual screenshots for the image slots in this README.
-- ORFS commit hash and Docker image digest for complete run provenance.
-
-### Engineering follow-up
-
-- Review the six density violations and determine whether the floorplan, utilization, power grid, or density-fill methodology should be changed.
-- Re-run the complete DRC deck after any physical modification.
-- Investigate the critical timing path and identify whether cell delay, fanout, or interconnect delay dominates.
-- Re-run timing at the intended target after changes.
-- Preserve a clean separation between the original baseline GDS and any experimental GDS.
-- Record tool versions, PDK release, ORFS revision, configuration, and command lines in a run manifest.
-
-### Signoff disclaimer
-
-This repository documents an educational implementation and verification exercise. It does not claim foundry signoff, manufacturability approval, silicon validation, or completed tapeout.
+- Add the exact RTL, SDC and ORFS design configuration used for the run.
+- Pin and record the ORFS, PDK and Docker revisions.
+- Investigate the six density violations and implement a process-appropriate density-fill strategy.
+- Re-run the required minimum and full DRC checks after any geometry change.
+- Analyze the critical timing path and pursue timing closure against the 1.5 ns target.
+- Re-run LVS, antenna, DRC, timing and IR analysis on the final modified GDS.
 
 ---
 
-## References
+## Tools and references
+
+| Tool | Recorded version |
+|---|---|
+| Ubuntu | 22.04.5 LTS |
+| Yosys | 0.46 |
+| Verilator | 5.036 |
+| Icarus Verilog | 11.0 |
+| OpenSTA | 2.6.0 |
+| KLayout desktop | 0.30.7 |
+| Magic | 8.3.679 |
+| Netgen | 1.5.278 |
+| OpenROAD | build `edf00dff99f6c40d67a30c0e22a8191c5d2ed9d6` |
 
 - [IHP Open Source PDK](https://github.com/IHP-GmbH/IHP-Open-PDK)
 - [OpenROAD-flow-scripts](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts)
@@ -724,8 +402,6 @@ This repository documents an educational implementation and verification exercis
 
 ## About
 
-Created by **Vamsi Krishna Theegela** as a practical physical-design learning project.
+Created by **Vamsi Krishna Theegela** as a hands-on digital physical-design and verification project.
 
-The aim of this repository is not to make every result look perfect. It is to make the implementation process understandable, reproducible, and technically honest — including the parts that still need work.
-
-If you find an issue in the documentation or have suggestions for improving the flow, feel free to open an issue or start a discussion.
+The goal of this repository is to show the engineering process clearly: the implementation stages, the evidence produced, the checks that passed, and the work still required before signoff.

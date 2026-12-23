@@ -1,22 +1,28 @@
-# Screenshot assets
+# Evidence images
 
-Save screenshots in this directory using the filenames referenced in the root README:
+This directory contains screenshots captured from the IHP SG13G2 GCD implementation and analysis flow.
 
-- synthesis-statistics.png
-- floorplan.png
-- placement.png
-- clock-tree.png
-- global-routing.png
-- routed-layout.png
-- gds-2d.png
-- gds-3d.png
-- critical-path.png
-- timing-summary.png
-- lvs-pass.png
-- antenna-pass.png
-- ir-drop.png
-- density-drc.png
-- minimum-drc.png
-- filler-experiment.png
+## Layout and implementation views
 
-Use screenshots captured from the actual tools and reports. Do not use mockups or generated images as evidence of tool results. Include units and enough UI context to identify each view.
+| File | Contents |
+|---|---|
+| `3d_view.png` | 3D layer-stack visualization of the layout |
+| `final_placement.webp` | Placed standard-cell view |
+| `final_clocks.webp` | Clock-related layout view |
+| `global_routing.png` | Global-routing view |
+| `final_routing.webp` | Routed-layout view |
+| `final_layout.png` | Representative final layout view |
+| `final_congestion.webp` | Congestion visualization |
+| `final_worst_path.webp` | Critical-path overlay |
+| `final_ir_drop.webp` | IR-drop visualization |
+
+## Stage power reports
+
+| File | Contents |
+|---|---|
+| `synthesis_power_report.png` | Synthesis-stage power estimate |
+| `floorplan_power_report.png` | Floorplan-final power estimate |
+
+The final-stage power estimate, LVS evidence, antenna-only DRC evidence, IR report and density report are stored in the top-level `reports/` directory.
+
+These are evidence screenshots, not substitutes for the native raw reports, databases or signoff logs. The repository does not currently contain the exact RTL, SDC, config file, full tool logs or final GDS database.
